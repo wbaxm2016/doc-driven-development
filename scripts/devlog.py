@@ -549,6 +549,128 @@ def append_inbox_row(ctx, iid, kind, question, impact, to, nature="可关闭",
     write(ctx.inbox, "".join(lines))
 
 
+def _table_span(lines, pred):
+    """按表头谓词找一张表：返回 (表头行, 表头列, 表尾后一行)；没有返回 (None, None, None)。
+
+    `read_tables` 只给「表头 + 行」，拿不到行号；关单要删行 / 插行，必须按原始行定位。
+    行判定与 `read_tables` 同口径：以 `|` 开头、以 `|` 结尾才算表格行。
+    """
+    i = 0
+    while i < len(lines):
+        s = lines[i].strip()
+        if not (s.startswith("|") and s.endswith("|") and len(s) > 2):
+            i += 1
+            continue
+        start = i
+        while i < len(lines):
+            s = lines[i].strip()
+            if not (s.startswith("|") and s.endswith("|") and len(s) > 2):
+                break
+            i += 1
+        block = lines[start:i]
+        if len(block) >= 2:
+            heads = [strip_md(c) for c in split_row(block[0])]
+            if pred(heads):
+                return start, heads, i
+    return None, None, None
+
+
+def _row_hits(lines, start, end, iid):
+    """表内 ID 列等于 iid 的行号（表头 + 分隔行之后才是数据行）。"""
+    hits = []
+    for j in range(start + 2, end):
+        cells = split_row(lines[j])
+        if cells and strip_md(cells[0]) == iid:
+            hits.append(j)
+    return hits
+
+
+def cmd_close_iss(ctx, args):
+    """把一条 ISS 从主表移入「已闭环」：删主表行 + 已闭环首行 + 更新 updated。
+
+    先读后验、一次写入：任一校验不通过就 exit 1 且不碰文件（不写半截）。
+    开放问题不得关闭（D5）——性质不是「可关闭」一律拒绝。
+    """
+    iid = (args.id or "").strip()
+    if not re.fullmatch(r"ISS-\d+", iid):
+        return die("--id 形态应为 ISS-nnn：%r" % iid, code=1)
+    if not os.path.exists(ctx.inbox):
+        return die("找不到收件箱：%s" % ctx.inbox, code=1)
+    text = read(ctx.inbox)
+    lines = text.splitlines(True)
+
+    m_start, m_heads, m_end = _table_span(
+        lines, lambda h: "ID" in h and "状态" in h and "问题" in h)
+    if m_start is None:
+        return die("收件箱里找不到主表（ID / 状态 / 问题）", code=1)
+    c_start, _, c_end = _table_span(
+        lines, lambda h: "ID" in h and "结论" in h and "闭环日" in h)
+    r_start, _, r_end = _table_span(
+        lines, lambda h: "ID" in h and "理由" in h)
+
+    if c_start is not None and _row_hits(lines, c_start, c_end, iid):
+        return die("%s 已在「已闭环」，不重复关单" % iid, code=1)
+    if r_start is not None and _row_hits(lines, r_start, r_end, iid):
+        return die("%s 已在「已拒绝」，不能按「实现关闭」处理" % iid, code=1)
+    hits = _row_hits(lines, m_start, m_end, iid)
+    if not hits:
+        return die("主表里没有 %s" % iid, code=1)
+    if len(hits) > 1:
+        return die("%s 在主表出现 %d 次（编号重复，先修 D1）" % (iid, len(hits)), code=1)
+
+    cells = split_row(lines[hits[0]])
+
+    def val(name):
+        k = _col(m_heads, name)
+        return cells[k] if k is not None and k < len(cells) else ""
+
+    nature = strip_md(val("性质"))
+    if nature != "可关闭":
+        return die("%s 的性质是「%s」，只有「可关闭」才能进「已闭环」"
+                   % (iid, nature or "空"), code=1)
+    date = (args.date or datetime.date.today().isoformat()).strip()
+    if not re.fullmatch(r"20\d{2}-\d{2}-\d{2}", date):
+        return die("--date 应为 YYYY-MM-DD：%r" % date, code=1)
+    try:
+        datetime.date.fromisoformat(date)
+    except ValueError:
+        return die("--date 不是合法日期：%r" % date, code=1)
+    found = strip_md(val("发现日"))
+    if not re.fullmatch(r"20\d{2}-\d{2}-\d{2}", found):
+        return die("%s 的「发现日」缺失或非法，无法写已闭环行" % iid, code=1)
+    conclusion = (args.conclusion or "").strip()
+    if not conclusion:
+        return die("--conclusion 不能为空：结论要写做了什么", code=1)
+    if c_start is None:
+        return die("收件箱里找不到「已闭环」表（ID / 发现日 / 结论 / 闭环日）", code=1)
+
+    # 拼新文件：删主表行 → 在已闭环表首行（表头 / 分隔行之后）插入 → 改 updated。
+    new_lines = [ln for k, ln in enumerate(lines) if k != hits[0]]
+    c2_start, _, _ = _table_span(
+        new_lines, lambda h: "ID" in h and "结论" in h and "闭环日" in h)
+    if c2_start is None or c2_start + 1 >= len(new_lines):
+        return die("「已闭环」表结构不完整，无法插入结论行", code=1)
+    new_lines.insert(c2_start + 2,
+                     "| %s | %s | %s | %s |\n" % (iid, found, cell(conclusion), date))
+
+    fm_close = next((k for k in range(1, len(new_lines))
+                     if new_lines[k].strip() == "---"), None)
+    if fm_close is None:
+        return die("收件箱缺 front-matter，无法更新 updated", code=1)
+    ui = next((k for k in range(1, fm_close)
+               if re.match(r"^updated\s*:", new_lines[k])), None)
+    if ui is None:
+        return die("front-matter 缺 updated 行，无法更新", code=1)
+    ending = "\r\n" if new_lines[ui].endswith("\r\n") else "\n"
+    new_lines[ui] = re.sub(r"^updated\s*:.*$", "updated: " + date,
+                           new_lines[ui].rstrip("\r\n")) + ending
+
+    write(ctx.inbox, "".join(new_lines))
+    print("closed: %s → 已闭环（闭环日 %s；front-matter updated → %s）"
+          % (iid, date, date))
+    return 0
+
+
 def cmd_inbox(ctx, args):
     if not args.similar:
         entries = inbox_entries(ctx)
@@ -2493,6 +2615,12 @@ def main():
     p_rv.add_argument("--scene", default=None, help="add：这次的场景")
     p_rv.add_argument("--observed", default=None, help="add：观察到了什么")
     p_rv.add_argument("--by", default=None, help="add：记录人 AI / 用户")
+    p_close = sub.add_parser("close-iss")
+    p_close.add_argument("--id", required=True, help="要关闭的 ISS 编号（如 ISS-129）")
+    p_close.add_argument("--conclusion", required=True,
+                         help="已闭环表的结论（写做了什么 + 证据）")
+    p_close.add_argument("--date", default=None,
+                         help="闭环日 YYYY-MM-DD，缺省今天；同时写 front-matter 的 updated")
     p_idx = sub.add_parser("index")
     p_idx.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
@@ -2534,6 +2662,8 @@ def main():
         return cmd_reply_tier(ctx, args, as_json)
     if args.cmd == "rv":
         return cmd_rv(ctx, args, as_json)
+    if args.cmd == "close-iss":
+        return cmd_close_iss(ctx, args)
     return cmd_index(ctx, args.check)
 
 

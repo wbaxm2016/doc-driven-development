@@ -3662,6 +3662,85 @@ def main():
     finally:
         shutil.rmtree(exp_tmp, ignore_errors=True)
 
+    # ---------------------------------------------------------------- 第 77 组
+    print("\n77. 收件箱关单一条命令：close-iss 一次写三处 / 失败零写入（REQ-070 / F-077）")
+    ci_tmp = tempfile.mkdtemp(prefix="ddd-selftest77-")
+    try:
+        run(os.path.join(SKILL, "scripts", "doc_init.py"),
+            "--target", ".", "--full", cwd=ci_tmp)
+        ci_inbox = os.path.join(ci_tmp, "docs", "70-过程", "问题收件箱.md")
+
+        def ci_row(iid="**ISS-001**", nature="可关闭", state="确立", question="甲", typ="债"):
+            return ("| %s | 2026-11-02 | 自测 | %s | %s | %s | 乙 | %s | 确立：自测 "
+                    "| — | — | 2026-11-02 |" % (iid, typ, nature, question, state))
+
+        def ci_set(text, row):
+            lines = text.splitlines()
+            for i, ln in enumerate(lines):
+                if ln.startswith("| **ISS-001** |"):
+                    lines[i] = row
+                    break
+            return "\n".join(lines) + "\n"
+
+        def ci_add_row(text, row):
+            lines = text.splitlines()
+            for i, ln in enumerate(lines):
+                if ln.startswith("| **ISS-001** |"):
+                    lines.insert(i + 1, row)
+                    break
+            return "\n".join(lines) + "\n"
+
+        ci_base = ci_set(read(ci_inbox), ci_row())
+
+        write(ci_inbox, ci_base)
+        c, out = run("devlog.py", "close-iss", "--id", "ISS-001",
+                     "--conclusion", "已修（2026-11-20）：自测", "--date", "2026-11-20",
+                     cwd=ci_tmp)
+        ci_after = read(ci_inbox)
+        check("close-iss 成功 exit 0", c == 0, out[-300:])
+        main_before = len(re.findall(r"(?m)^\| \*\*ISS-\d+\*\* \|", ci_base))
+        main_after = len(re.findall(r"(?m)^\| \*\*ISS-\d+\*\* \|", ci_after))
+        closed_after = len(re.findall(r"(?m)^\| ISS-\d+ \| 20", ci_after))
+        check("主表少一行、已闭环多一行",
+              main_after == main_before - 1 and closed_after == 1,
+              "main %d→%d, closed %d" % (main_before, main_after, closed_after))
+        check("已闭环首行是结论 + 闭环日",
+              "| ISS-001 | 2026-11-02 | 已修（2026-11-20）：自测 | 2026-11-20 |" in ci_after,
+              ci_after[-400:])
+        check("front-matter updated 改为闭环日",
+              "updated: 2026-11-20" in ci_after, ci_after[:160])
+        c2, out2 = run("devlog.py", "check", cwd=ci_tmp)
+        check("关单后 devlog check 0 error", c2 == 0, out2[-300:])
+
+        def ci_bad(label, text, args):
+            write(ci_inbox, text)
+            before = read(ci_inbox)
+            c, out = run("devlog.py", "close-iss", *args, cwd=ci_tmp)
+            after = read(ci_inbox)
+            check(label + " → exit 1 且零写入", c == 1 and after == before, out[-300:])
+
+        ci_bad("ID 不存在", ci_base,
+               ["--id", "ISS-999", "--conclusion", "已修（2026-11-20）：x",
+                "--date", "2026-11-20"])
+        ci_bad("性质为开放", ci_set(ci_base, ci_row(nature="开放")),
+               ["--id", "ISS-001", "--conclusion", "已修（2026-11-20）：x",
+                "--date", "2026-11-20"])
+        ci_bad("主表编号重复", ci_add_row(ci_base, ci_row()),
+               ["--id", "ISS-001", "--conclusion", "已修（2026-11-20）：x",
+                "--date", "2026-11-20"])
+
+        write(ci_inbox, ci_base)
+        run("devlog.py", "close-iss", "--id", "ISS-001",
+            "--conclusion", "已修（2026-11-20）：自测", "--date", "2026-11-20", cwd=ci_tmp)
+        closed_text = read(ci_inbox)
+        c, out = run("devlog.py", "close-iss", "--id", "ISS-001",
+                     "--conclusion", "已修（2026-11-20）：自测", "--date", "2026-11-20",
+                     cwd=ci_tmp)
+        check("重复运行（已在已闭环）→ exit 1 且零写入",
+              c == 1 and read(ci_inbox) == closed_text, out[-300:])
+    finally:
+        shutil.rmtree(ci_tmp, ignore_errors=True)
+
     total = len(PASS) + len(FAIL)
     print(f"\n{'=' * 52}")
     print(f"通过 {len(PASS)}/{total}")
