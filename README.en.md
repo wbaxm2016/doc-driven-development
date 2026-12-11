@@ -6,6 +6,21 @@
 
 This is a skill (Agent Skill) for AI coding assistants, intended for people who write code with AI, especially developers with limited experience. It moves development context from the chat window into project documents and makes those documents the project's single source of truth. On that foundation, it promotes AI-heavy collaboration without turning human involvement into a formality: people own goals, value trade-offs, and risk boundaries; the AI defaults to reversible implementation, self-checks, and iteration. Human input should make a real judgment, not approve every step or fill process forms. When feedback is useful, the AI provides either a usable result or observable evidence, whichever fits the situation. Replies should also keep cognitive load low. The workflow follows agile-first: build the minimum useful product and refine it through use; prioritize a complete, working system over piling on features.
 
+Want to start now? Jump to "Quick Start" at the end — two commands run the self-test and a third installs it into your project. Want the big picture first? The next section "What This Is" explains it in three things, and "The Whole Picture" after that lays out the full map on one page.
+
+## The Whole Picture
+
+This skill is organized around **one skeleton, two lines, three view families, and four layers of foundation**. The skeleton and foundation do not change with the project; the lines govern how development runs; the views govern what to look at in each step. Stacked together they mean: what is said can be verified, what is verified can be reverted, and what is unfinished has somewhere to stay.
+
+| Group | What it is | What it solves | Where to read |
+|---|---|---|---|
+| One skeleton | Documents are the single source of truth; status advances only on evidence | Lost context, AI claiming done | [vision.md](./docs/00-门面/vision.md) "Three Layers and a Foundation" |
+| Two lines | The requirement line (what must hold) and the direction line (how the user walks through), merging at tasks | Piling up features without a path, a smooth path that cannot be verified | [vision.md](./docs/00-门面/vision.md) "Working Network" |
+| Three view families | Judgment views (which evidence), reading views (global / system), ranking views (what first) | Missing what should be seen, two copies of one fact, re-deciding priority daily | [View Trigger Overview](./docs/00-门面/视角触发总览.md) |
+| Four foundation layers | Foundation / structure / runtime / governance, each answering one kind of question | Missing a layer makes the layer above it a formality | [vision.md](./docs/00-门面/vision.md) "Three Layers and a Foundation" |
+
+The three view families are the most distinctive part of this method: they are not three workflows, but three directions of looking at the same set of facts — judgment views decide which evidence each stage reads (including the cross-cutting "system design" and "quality" views), reading views let global and system readings share one set of facts, and ranking views compute the single next step from weighted dimensions. Each has its own authoritative entry; the summary is in the [View Trigger Overview](./docs/00-门面/视角触发总览.md).
+
 ## What This Is
 
 When developing with AI, context (what the AI knows about this project: requirements, progress, reasons for decisions, next steps) usually lives only in the chat window and disappears when the window closes.
@@ -135,6 +150,7 @@ Light changes that only touch wording, typos, or formatting need no session reco
 | To learn | Read |
 |---|---|
 | Product positioning, goal, and model details | [docs/00-门面/vision.md](./docs/00-门面/vision.md) |
+| When each of the three view families triggers and which authority to read | [docs/00-门面/视角触发总览.md](./docs/00-门面/视角触发总览.md) |
 | Daily commands, templates, and wrap-up checks | [SKILL.md](./SKILL.md) |
 | This repository's document index | [docs/README.md](./docs/README.md) |
 | Contributing, releasing, rolling back | [CONTRIBUTING.md](./CONTRIBUTING.md) |
